@@ -1,6 +1,6 @@
 # 🎮 OyunArena
 
-33 mini oyunluk, sohbetli ve arkadaşınla karşılıklı oynanabilen oyun sitesi.
+57 mini oyunluk, sohbetli ve arkadaşınla karşılıklı oynanabilen oyun sitesi.
 
 ## Çalıştırma
 ```bash

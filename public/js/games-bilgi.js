@@ -217,4 +217,6 @@
       next(); setTimeout(() => inp.focus(), 50);
     },
   });
+  // Diğer bilgi dosyaları da kullansın
+  U.mcRounds = mcRounds; U.binaryRush = binaryRush;
 })();

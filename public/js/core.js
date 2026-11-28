@@ -48,7 +48,9 @@ const U = {
     el.classList.add(ok ? 'flash-ok' : 'flash-no');
   },
   _ac: null,
+  muted: localStorage.getItem('oa_mute') === '1',
   beep(freq = 440, dur = 0.12, type = 'sine', vol = 0.08) {
+    if (U.muted) return;
     try {
       U._ac = U._ac || new (window.AudioContext || window.webkitAudioContext)();
       const ac = U._ac, o = ac.createOscillator(), g = ac.createGain();

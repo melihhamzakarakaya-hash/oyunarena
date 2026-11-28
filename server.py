@@ -10,16 +10,24 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import random
+import re
 import string
 import struct
+import time
 from pathlib import Path
 
 PUBLIC = (Path(__file__).parent / "public").resolve()
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_PLAYERS = 2
+DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
+SCORES_FILE = DATA_DIR / "scores.json"
+TOP_N = 10
+MAX_GAMES = 200
+GAME_ID = re.compile(r"^[a-z0-9_-]{1,32}$")
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -81,6 +89,88 @@ async def read_frame(reader):
         key = (mask * (n // 4 + 1))[:n]
         data = (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(n, "big") if n else b""
     return fin, op, data
+
+
+# ---------------------------------------------------------------- Skor tablosu
+# scores = {oyun_id: {"better": "high"|"low", "list": [{"name", "score", "text", "at"}]}}
+scores = {}
+_save_task = None
+
+
+def load_scores():
+    global scores
+    try:
+        data = json.loads(SCORES_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            scores = data
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print("⚠️  Skor dosyası okunamadı:", e)
+
+
+def _write_scores():
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = SCORES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(scores, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, SCORES_FILE)
+    except Exception as e:
+        print("⚠️  Skor dosyası yazılamadı:", e)
+
+
+def save_scores_soon():
+    """Diske yazmayı 2 sn erteler; art arda gelen skorlar tek yazımda toplanır."""
+    global _save_task
+    if _save_task and not _save_task.done():
+        return
+
+    async def later():
+        await asyncio.sleep(2)
+        _write_scores()
+    _save_task = asyncio.get_running_loop().create_task(later())
+
+
+def submit_score(name, game, score, text, better):
+    """Skoru kaydeder. Kişinin tablodaki sırasını (1..TOP_N) ya da None döndürür."""
+    game = str(game or "")
+    if not GAME_ID.match(game):
+        return None
+    try:
+        score = float(score)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(score):
+        return None
+    board = scores.get(game)
+    if board is None:
+        if len(scores) >= MAX_GAMES:
+            return None
+        board = scores[game] = {"better": "low" if better == "low" else "high", "list": []}
+    low = board["better"] == "low"
+    lst = board["list"]
+    key = name.casefold()
+    mine = next((e for e in lst if e["name"].casefold() == key), None)
+    if mine:
+        if (score < mine["score"]) if low else (score > mine["score"]):
+            mine.update(name=name, score=score, text=str(text or "")[:60], at=int(time.time()))
+            changed = True
+        else:
+            changed = False
+    else:
+        mine = {"name": name, "score": score, "text": str(text or "")[:60], "at": int(time.time())}
+        lst.append(mine)
+        changed = True
+    lst.sort(key=lambda e: (e["score"] if low else -e["score"], e["at"]))
+    del lst[TOP_N:]
+    if changed:
+        save_scores_soon()
+    return lst.index(mine) + 1 if mine in lst else None
+
+
+def top_list(game):
+    board = scores.get(str(game or ""))
+    return [{"name": e["name"], "text": e["text"]} for e in board["list"]] if board else []
 
 
 # ---------------------------------------------------------------- Odalar
@@ -200,6 +290,24 @@ async def handle(c, msg):
         await leave_room(c)
         await c.send({"t": "left"})
 
+    elif t == "score":
+        rank = submit_score(c.name, msg.get("game"), msg.get("score"), msg.get("text"), msg.get("better"))
+        await c.send({"t": "scored", "game": msg.get("game"), "rank": rank, "top": top_list(msg.get("game"))})
+
+    elif t == "top":
+        await c.send({"t": "top", "game": msg.get("game"), "top": top_list(msg.get("game"))})
+
+    elif t == "tops":
+        await c.send({"t": "tops", "all": {g: top_list(g) for g in scores}})
+
+    elif t == "sync":
+        # Tarayıcıda saklı kişisel rekorlar: sunucu sıfırlansa bile tablo kendini toparlar.
+        items = msg.get("items")
+        if isinstance(items, list):
+            for it in items[:MAX_GAMES]:
+                if isinstance(it, dict):
+                    submit_score(c.name, it.get("game"), it.get("score"), it.get("text"), it.get("better"))
+
     elif not room:
         return
 
@@ -310,7 +418,7 @@ async def websocket_session(reader, writer, key):
 
 
 # ---------------------------------------------------------------- HTTP
-async def serve_static(writer, path):
+async def serve_static(writer, path, head=False):
     path = path.split("?", 1)[0].split("#", 1)[0]
     if path.endswith("/"):
         path += "index.html"
@@ -325,7 +433,7 @@ async def serve_static(writer, path):
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
         writer.write((f"HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {len(body)}\r\n"
-                      "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").encode() + body)
+                      "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").encode() + (b"" if head else body))
     await writer.drain()
     writer.close()
 
@@ -350,7 +458,7 @@ async def on_connect(reader, writer):
     if path.split("?")[0] == "/ws" and headers.get("upgrade", "").lower() == "websocket":
         await websocket_session(reader, writer, headers.get("sec-websocket-key", ""))
     elif method in ("GET", "HEAD"):
-        await serve_static(writer, path)
+        await serve_static(writer, path, head=method == "HEAD")
     else:
         writer.write(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         await writer.drain()
@@ -359,6 +467,7 @@ async def on_connect(reader, writer):
 
 async def main():
     port = int(os.environ.get("PORT", 8000))
+    load_scores()
     server = await asyncio.start_server(on_connect, "0.0.0.0", port)
     print(f"🎮 OyunArena çalışıyor →  http://localhost:{port}")
     print("   Aynı ağdaki arkadaşların için: http://<bilgisayarının-IP-adresi>:%d" % port)
@@ -370,4 +479,5 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
+        _write_scores()
         print("\nKapatıldı.")

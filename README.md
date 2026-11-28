@@ -19,6 +19,20 @@ Kurulum gerekmez (yalnızca Python 3 standart kütüphanesi).
 - İnternetten arkadaş: sunucuyu bir VPS'te çalıştır ya da
   `cloudflared tunnel --url http://localhost:8000` gibi bir tünel kullan.
 
+## Rekorlar ve genel sıralama
+- Kişisel rekorlar tarayıcıda (localStorage) tutulur, "🏆 Rekorlar" sayfasından görülür.
+- Her oyunun ilk 10'luk genel sıralaması sunucuda `data/scores.json` dosyasında saklanır
+  (`DATA_DIR` ortam değişkeniyle klasör değiştirilebilir).
+- Oyuncular bağlandığında tarayıcılarındaki rekorları sunucuya bildirir; böylece sunucu
+  sıfırlansa (ör. Render ücretsiz planda uyku/yeniden başlama) tablo kendiliğinden dolar.
+
+## İnternette yayınlama (Render)
+1. https://dashboard.render.com → **New → Blueprint** → bu GitHub deposunu seç.
+2. `render.yaml` hazır; **Apply** de. Birkaç dakikada `https://oyunarena-xxxx.onrender.com` gibi bir adres verir.
+3. Sonraki her `git push` otomatik yeniden yayınlar.
+
+Not: Ücretsiz planda 15 dk kimse girmezse sunucu uyur, ilk açılış ~1 dk sürebilir.
+
 ## Yeni oyun eklemek
 `public/js/games-*.js` içine:
 ```js

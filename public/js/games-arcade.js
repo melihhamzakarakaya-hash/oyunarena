@@ -3,7 +3,8 @@
   const { h } = U;
   const canvas = (el, w, hh) => {
     const c = h('canvas', { class: 'gcanvas', width: w, height: hh });
-    c.style.width = Math.min(w, window.innerWidth - 80) + 'px';
+    // Hem genişliğe hem yüksekliğe sığsın (mobilde HUD + başlık için pay bırak)
+    c.style.width = Math.max(220, Math.min(w, window.innerWidth - 48, (window.innerHeight - 230) * w / hh)) + 'px';
     el.append(c);
     return [c, c.getContext('2d')];
   };

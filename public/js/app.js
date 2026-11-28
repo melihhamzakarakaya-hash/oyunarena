@@ -8,8 +8,10 @@
   const S = {
     name: localStorage.getItem('oa_name') || 'Oyuncu' + Math.floor(100 + Math.random() * 900),
     online: false, myId: null, room: null, players: [], filter: 'Tümü',
-    current: null, waiting: null, lastRandom: null,
+    current: null, waiting: null, lastRandom: null, query: '', synced: false,
   };
+  const LB = { top: {} };  // oyun_id -> [{name, text}] genel sıralama önbelleği
+  const same = n => String(n).toLocaleLowerCase('tr') === S.name.toLocaleLowerCase('tr');
   const opponent = () => S.players.find(p => p.id !== S.myId);
   const canDuel = () => S.online && S.room && S.players.length === 2;
 
@@ -19,7 +21,7 @@
     connect() {
       if (location.protocol === 'file:') { setOnline(false); return; }
       const ws = this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-      ws.onopen = () => { this.retry = 0; setOnline(true); this.send({ t: 'hello', name: S.name }); };
+      ws.onopen = () => { this.retry = 0; S.synced = false; setOnline(true); this.send({ t: 'hello', name: S.name }); };
       ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } (H[m.t] || (() => {}))(m); };
       ws.onclose = () => {
         const was = S.online; setOnline(false);
@@ -38,6 +40,13 @@
       S.myId = m.id;
       const code = new URLSearchParams(location.search).get('oda');
       if (code && !S.room) Net.send({ t: 'join', code });
+      if (!S.synced) {
+        // Tarayıcıdaki rekorları sunucuya bildir (sunucu yeniden başlasa da tablo dolu kalsın)
+        S.synced = true;
+        const items = Games.filter(g => !g.duel).map(g => { const b = best(g.id); return b && { game: g.id, score: b.score, text: b.text, better: g.better }; }).filter(Boolean);
+        if (items.length) Net.send({ t: 'sync', items });
+      }
+      if (!$('records').hidden) Net.send({ t: 'tops' });
     },
     room(m) {
       const was = S.room, hadOpp = S.players.length === 2;
@@ -70,7 +79,94 @@
     oppdone(m) { const o = opponent(); toast(`🏁 ${o ? o.name : 'Rakip'} bitirdi: ${m.text}`); },
     end(m) { showMultiResult(m); },
     abort(m) { abortGame(m.text); },
+    scored(m) {
+      LB.top[m.game] = m.top;
+      const cur = S.current;
+      if (cur && cur.g.id === m.game && cur.rankEl) {
+        cur.rankEl.textContent = m.rank ? `🌍 Genel sıralamada ${m.rank}. sıradasın!` : '🌍 İlk 10\'a girmek için biraz daha!';
+        if (m.rank === 1) cur.rankEl.textContent = '👑 Genel sıralamada 1. sıradasın!';
+      }
+      refreshLb(m.game);
+    },
+    top(m) { LB.top[m.game] = m.top; refreshLb(m.game); },
+    tops(m) { Object.assign(LB.top, m.all); if (!$('records').hidden) renderRecords(); },
   };
+
+  /* ---------------- Genel sıralama */
+  function renderLb(el, top) {
+    el.innerHTML = '';
+    el.append(h('div', { class: 'lb-title' }, '🌍 Genel Sıralama'));
+    if (!S.online) return el.append(h('div', { class: 'muted' }, 'Sıralamayı görmek için sunucuya bağlı olmalısın.'));
+    if (!top) return el.append(h('div', { class: 'muted' }, 'Yükleniyor...'));
+    if (!top.length) return el.append(h('div', { class: 'muted' }, 'Henüz kimse skor yapmadı. İlk sen ol! 🚀'));
+    el.append(h('ol', { class: 'lb' }, top.map((e, i) => h('li', { class: same(e.name) ? 'me' : '' },
+      h('span', { class: 'rk' }, ['🥇', '🥈', '🥉'][i] || i + 1), h('span', { class: 'who' }, e.name), h('b', {}, e.text)))));
+  }
+  function refreshLb(id) { document.querySelectorAll('[data-lb]').forEach(el => { if (el.dataset.lb === id) renderLb(el, LB.top[id]); }); }
+  function lbBox(id) {
+    const el = h('div', { class: 'lb-box', 'data-lb': id }); renderLb(el, LB.top[id]);
+    Net.send({ t: 'top', game: id });
+    return el;
+  }
+
+  /* ---------------- Rekorlar sayfası */
+  function showRecords() {
+    stopCurrent(); closeDrawer();
+    lobby.hidden = true; stage.hidden = true; $('records').hidden = false; window.scrollTo({ top: 0 });
+    renderRecords(); Net.send({ t: 'tops' });
+  }
+  function renderRecords() {
+    const list = $('recList'); list.innerHTML = '';
+    const solo = Games.filter(g => !g.duel), mine = solo.filter(g => best(g.id)).length;
+    $('recInfo').textContent = `${mine}/${solo.length} oyunda rekorun var.` +
+      (S.online ? ' Bir oyuna tıklayınca ilk 10 açılır.' : ' Genel sıralama için sunucuya bağlı olmalısın.');
+    list.append(h('div', { class: 'rec-prog' }, h('i', { style: { width: (mine / solo.length * 100) + '%' } })));
+    solo.forEach((g, i) => {
+      const b = best(g.id), first = (LB.top[g.id] || [])[0];
+      list.append(h('div', { class: 'rec-row' + (first && same(first.name) ? ' lead' : ''), style: { '--i': i }, onclick: () => showTopModal(g) },
+        h('span', { class: 'ic' }, g.icon),
+        h('div', { class: 'rec-nm' }, h('b', {}, g.name), h('span', { class: 'tag', 'data-cat': g.cat }, g.cat)),
+        h('div', { class: 'rec-col' }, h('span', { class: 'muted' }, '🏅 Senin'), h('b', {}, b ? b.text : '—')),
+        h('div', { class: 'rec-col' }, h('span', { class: 'muted' }, '👑 Lider'), h('b', {}, first ? first.text : '—'), first ? h('span', { class: 'muted small' }, first.name) : null),
+        h('button', { class: 'btn small', title: 'Oyna', onclick: e => { e.stopPropagation(); runGame(g.id); } }, '▶')));
+    });
+  }
+  function showTopModal(g) {
+    const b = best(g.id);
+    modal([h('div', { class: 'ic' }, g.icon), h('h2', {}, g.name),
+      b ? h('p', {}, '🏅 Senin rekorun: ', h('b', {}, b.text)) : h('p', { class: 'muted' }, 'Bu oyunda henüz rekorun yok.'),
+      lbBox(g.id),
+      h('div', { class: 'acts' }, h('button', { class: 'btn glow', onclick: () => { closeModal(); runGame(g.id); } }, '▶ Oyna'),
+        h('button', { class: 'btn ghost', onclick: closeModal }, 'Kapat'))]);
+  }
+  $('recBtn').onclick = showRecords;
+  $('recBack').onclick = () => showLobby();
+
+  /* ---------------- Ses */
+  const soundBtn = $('soundBtn');
+  const updSound = () => { soundBtn.textContent = U.muted ? '🔇' : '🔊'; soundBtn.title = U.muted ? 'Sesi aç' : 'Sesi kapat'; };
+  soundBtn.onclick = () => { U.muted = !U.muted; localStorage.setItem('oa_mute', U.muted ? '1' : '0'); updSound(); U.beep(700, .08); };
+  updSound();
+
+  /* ---------------- Mobil çekmece (oda + sohbet) */
+  const mobile = () => matchMedia('(max-width: 900px)').matches;
+  let unread = 0;
+  const updBadge = () => { $('badge').hidden = !unread; $('badge').textContent = unread > 9 ? '9+' : unread; };
+  function openDrawer() { document.body.classList.add('drawer-open'); unread = 0; updBadge(); }
+  function closeDrawer() { document.body.classList.remove('drawer-open'); }
+  const drawerOpen = () => document.body.classList.contains('drawer-open');
+  $('fab').onclick = openDrawer; $('scrim').onclick = closeDrawer; $('drawerClose').onclick = closeDrawer;
+
+  /* ---------------- Konfeti (yeni rekor) */
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = h('div', { class: 'confetti' });
+    for (let i = 0; i < 36; i++) {
+      box.append(h('i', { style: { left: Math.random() * 100 + '%', background: `hsl(${Math.random() * 360} 90% 60%)`,
+        animationDelay: Math.random() * .4 + 's', animationDuration: 1.4 + Math.random() * 1.2 + 's', transform: `rotate(${Math.random() * 360}deg)` } }));
+    }
+    document.body.append(box); setTimeout(() => box.remove(), 3200);
+  }
 
   /* ---------------- Sohbet */
   const msgs = $('msgs');
@@ -79,6 +175,7 @@
   function addMsg(m) {
     msgs.append(h('div', { class: 'msg' + (m.id === S.myId ? ' mine' : '') }, m.id === S.myId ? null : h('b', {}, m.name), m.text));
     scrollChat();
+    if (m.id !== S.myId && mobile() && !drawerOpen()) { unread++; updBadge(); }
     if (m.id !== S.myId && document.hidden) document.title = '💬 ' + m.name + ' — OyunArena';
   }
   function addInv(text, buttons) {
@@ -121,11 +218,15 @@
   function renderGrid() {
     const grid = $('grid'); grid.innerHTML = '';
     const duel = canDuel();
-    Games.filter(g => S.filter === 'Tümü' || g.cat === S.filter).forEach(g => {
+    const q = U.lower(S.query);
+    const list = Games.filter(g => (S.filter === 'Tümü' || g.cat === S.filter) &&
+      (!q || U.lower(g.name + ' ' + g.desc + ' ' + g.cat).includes(q)));
+    if (!list.length) grid.append(h('div', { class: 'empty' }, '🤷 Bu aramaya uyan oyun yok.'));
+    list.forEach((g, i) => {
       const b = best(g.id);
-      const card = h('div', { class: 'gcard', onclick: () => { if (!duel) runGame(g.id); } },
+      const card = h('div', { class: 'gcard', style: { '--i': i }, onclick: () => { if (!duel) runGame(g.id); } },
         h('div', { class: 'ic' }, g.icon), h('div', { class: 'nm' }, g.name), h('div', { class: 'ds' }, g.desc),
-        h('div', { class: 'meta' }, h('span', { class: 'tag' }, g.cat + (g.duel && !duel ? ' · 🤖' : '')), b && !g.duel ? h('span', {}, '🏅 ' + b.text.split(' (')[0]) : null),
+        h('div', { class: 'meta' }, h('span', { class: 'tag', 'data-cat': g.cat }, g.cat + (g.duel && !duel ? ' · 🤖' : '')), b && !g.duel ? h('span', {}, '🏅 ' + b.text.split(' (')[0]) : null),
         duel ? h('div', { class: 'acts' },
           h('button', { class: 'btn small ghost', onclick: e => { e.stopPropagation(); runGame(g.id); } }, g.duel ? '🤖 Bot' : '▶ Oyna'),
           h('button', { class: 'btn small', onclick: e => { e.stopPropagation(); sendInvite(g.id); } }, '⚔️ Gönder')) : null);
@@ -181,17 +282,19 @@
     let g; do { g = Games[Math.floor(Math.random() * Games.length)]; } while (Games.length > 1 && g.id === S.lastRandom);
     S.lastRandom = g.id; return g.id;
   }
+  $('search').addEventListener('input', e => { S.query = e.target.value; renderGrid(); });
   $('randomBtn').onclick = () => (canDuel() ? sendInvite(randomId()) : runGame(randomId()));
 
   /* ---------------- Oyun akışı */
   const stage = $('stage'), lobby = $('lobby'), body = $('stBody'), hudEl = $('hud');
-  function showLobby() { stopCurrent(); stage.hidden = true; lobby.hidden = false; renderGrid(); }
+  function showLobby() { stopCurrent(); stage.hidden = true; $('records').hidden = true; lobby.hidden = false; renderGrid(); }
   function stopCurrent() { if (S.current && S.current.ctx) S.current.ctx.cleanup(); S.current = null; }
 
   function runGame(id, mp) {
     const g = game(id); if (!g) return toast('Bu oyun bulunamadı: ' + id);
     stopCurrent();
-    lobby.hidden = true; stage.hidden = false; window.scrollTo({ top: 0 });
+    lobby.hidden = true; $('records').hidden = true; stage.hidden = false; window.scrollTo({ top: 0 });
+    if (mp) closeDrawer();
     $('stTitle').textContent = `${g.icon} ${g.name}`; hudEl.innerHTML = ''; body.innerHTML = '';
     const cur = S.current = { g, mp, ctx: null, started: false, queue: [], over: false };
     if (mp) {
@@ -211,8 +314,9 @@
       const go = h('button', { class: 'btn big glow', onclick: () => play(cur) }, '▶ Başla');
       body.append(h('div', { class: 'intro' }, h('div', { class: 'ic' }, g.icon), h('h2', {}, g.name), h('p', {}, g.desc),
         g.duel ? h('p', { class: 'muted' }, '🤖 Bilgisayara karşı oynuyorsun. Arkadaşına karşı oynamak için oda kur!') : null,
-        b && !g.duel ? h('p', {}, '🏅 En iyi skorun: ', h('b', {}, b.text)) : null), go);
-      go.focus();
+        b && !g.duel ? h('p', {}, '🏅 En iyi skorun: ', h('b', {}, b.text)) : null), go,
+        !g.duel && S.online ? lbBox(id) : null);
+      go.focus({ preventScroll: true });
     }
   }
 
@@ -243,15 +347,21 @@
     const g = cur.g, prev = best(g.id);
     const isBest = !g.duel && (!prev || (g.better === 'low' ? score < prev.score : score > prev.score));
     if (isBest) localStorage.setItem('oa_best_' + g.id, JSON.stringify({ score, text }));
+    if (isBest && prev) { confetti(); U.beep(660, .1); setTimeout(() => U.beep(990, .18), 120); }
+    cur.rankEl = !g.duel && S.online ? h('p', { class: 'rank' }, '🌍 Sıralama kontrol ediliyor...') : null;
+    if (!g.duel && S.online) Net.send({ t: 'score', game: g.id, score, text, better: g.better });
     body.append(h('div', { class: 'result' },
       h('div', { class: 'ic', style: { fontSize: '3.5rem' } }, g.duel ? (score === 1 ? '🏆' : score === 0.5 ? '🤝' : '😞') : isBest ? '🏅' : '🎮'),
       h('div', { class: 'muted' }, g.duel ? 'Sonuç' : 'Skorun'), h('div', { class: 'big' }, text),
       isBest && prev ? h('p', { style: { color: 'var(--good)' } }, `Yeni rekor! (önceki: ${prev.text})`) : isBest ? h('p', { style: { color: 'var(--good)' } }, 'İlk rekorun kaydedildi!') : prev && !g.duel ? h('p', { class: 'muted' }, `En iyi: ${prev.text}`) : null,
+      cur.rankEl,
       h('div', { class: 'acts' },
         h('button', { class: 'btn big glow', onclick: () => runGame(g.id) }, '🔁 Tekrar'),
         h('button', { class: 'btn big alt', onclick: () => runGame(randomId()) }, '🎲 Rastgele'),
         canDuel() ? h('button', { class: 'btn big', onclick: () => sendInvite(g.id) }, '⚔️ Rakibe gönder') : null,
-        h('button', { class: 'btn big ghost', onclick: showLobby }, '🏠 Oyunlar'))));
+        h('button', { class: 'btn big ghost', onclick: showLobby }, '🏠 Oyunlar')),
+      !g.duel && S.online ? h('div', { class: 'lb-box', 'data-lb': g.id }, 'Yükleniyor...') : null));
+    refreshLb(g.id);
   }
 
   function showMultiResult(m) {
@@ -296,7 +406,10 @@
     } else showLobby();
   };
   $('logo').onclick = () => $('quitBtn').onclick();
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (!$('modal').hidden) closeModal(); else if (drawerOpen()) closeDrawer();
+  });
 
   /* ---------------- İsim */
   const ni = $('nameInput'); ni.value = S.name;

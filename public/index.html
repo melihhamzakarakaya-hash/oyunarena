@@ -2,15 +2,19 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1020">
+<meta name="description" content="33 mini oyun, rekor tablosu ve arkadaşınla karşılıklı oynama. Kurulum yok, tarayıcıda oyna.">
 <title>OyunArena — Mini Oyunlar</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>">
 </head>
 <body>
 <header class="top">
-  <div class="logo" id="logo">🎮 Oyun<span>Arena</span></div>
+  <div class="logo" id="logo"><i class="ic-logo">🎮 </i>Oyun<span>Arena</span></div>
   <div class="top-right">
+    <button class="icon-btn" id="recBtn" title="Rekorlar ve skor tablosu">🏆<span class="lbl"> Rekorlar</span></button>
+    <button class="icon-btn" id="soundBtn" title="Ses aç/kapat">🔊</button>
     <span class="conn" id="conn" title="Sunucu bağlantısı">●</span>
     <label class="name-box">👤 <input id="nameInput" maxlength="16" spellcheck="false"></label>
   </div>
@@ -26,8 +30,20 @@
         </div>
         <button id="randomBtn" class="btn big glow">🎲 Rastgele Oyun</button>
       </div>
-      <div class="filters" id="filters"></div>
+      <div class="toolbar">
+        <div class="filters" id="filters"></div>
+        <input id="search" class="search" type="search" placeholder="🔍 Oyun ara..." autocomplete="off" spellcheck="false">
+      </div>
       <div class="grid" id="grid"></div>
+    </section>
+
+    <section id="records" hidden>
+      <div class="rec-head">
+        <h1>🏆 Rekorlar</h1>
+        <button class="btn ghost" id="recBack">← Oyunlar</button>
+      </div>
+      <p class="muted" id="recInfo"></p>
+      <div class="rec-list" id="recList"></div>
     </section>
 
     <section id="stage" hidden>
@@ -41,6 +57,7 @@
   </main>
 
   <aside id="side">
+    <button class="drawer-close" id="drawerClose" aria-label="Kapat">✕</button>
     <div class="card" id="roomCard"></div>
     <div class="card chat" id="chat">
       <div class="chat-head">💬 Sohbet</div>
@@ -52,6 +69,9 @@
     </div>
   </aside>
 </div>
+
+<button id="fab" class="fab" aria-label="Oda ve sohbet">👥 Oda &amp; Sohbet<span class="badge" id="badge" hidden>0</span></button>
+<div id="scrim" class="scrim"></div>
 
 <div id="modal" class="modal" hidden><div class="modal-box" id="modalBox"></div></div>
 <div id="toasts"></div>

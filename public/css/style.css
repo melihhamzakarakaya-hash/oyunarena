@@ -281,6 +281,16 @@ canvas.gcanvas { background: #0b0c1a; border-radius: 12px; max-width: 100%; touc
 .pc .br { align-self: flex-end; transform: rotate(180deg); }
 .pc.back { background: repeating-linear-gradient(45deg, #6b4cff 0 6px, #5536e0 6px 12px); border: 3px solid #fff; }
 .pc.sm { width: 34px; height: 50px; border-width: 2px; }
+.felt { position: relative; }
+.first-reveal { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(10, 30, 20, .88); border-radius: inherit; color: #fff; text-align: center; padding: 10px; animation: firstIn .35s ease-out; }
+.first-reveal.mine b { color: #ffd54a; }
+.first-reveal .row { display: flex; gap: 6px; }
+.first-reveal .pc.sm { font-size: .6rem; padding: 2px 3px; }
+.first-reveal .pc.sm .c { font-size: 1rem; }
+.first-tag { margin-left: 8px; background: #ffd54a; color: #3a2a00; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 800; white-space: nowrap; }
+@keyframes firstIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .first-reveal { animation: none; } }
 .pc.empty { background: rgba(255,255,255,.08); border: 2px dashed rgba(255,255,255,.35); box-shadow: none; color: #cfe; align-items: center; justify-content: center; font-weight: 600; font-size: .8rem; }
 .pc.play, .uc.play, .ec.play { cursor: pointer; }
 .pc.play:hover, .uc.play:hover, .ec.play:hover { transform: translateY(-8px); }

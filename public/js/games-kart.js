@@ -30,6 +30,8 @@
       while (rank(table[3]) === 10) { deck.push(table.pop()); table.push(deck.shift()); } // açık kart vale olamaz
       const deal = () => { for (let k = 0; k < 4; k++) { hands[0].push(deck.shift()); hands[1].push(deck.shift()); } };
       deal();
+      const firstCards = table.slice(); // ilk eldeki 4 kart (3 kapalı + 1 açık)
+      let firstOwner = -1, reveal = false;
 
       const card = (c, opts = {}) => h('div', { class: 'pc' + (suit(c) === 1 || suit(c) === 2 ? ' red' : '') + (opts.cls ? ' ' + opts.cls : ''), onclick: opts.onclick },
         h('span', {}, RK[rank(c)] + SU[suit(c)]), h('span', { class: 'c' }, SU[suit(c)]), h('span', { class: 'br' }, RK[rank(c)] + SU[suit(c)]));
@@ -39,6 +41,14 @@
 
       const score = p => pisti[p] + taken[p].reduce((s, c) => s + pts(c), 0) + (taken[p].length > taken[1 - p].length ? 3 : 0);
       const who = p => p === ctx.me ? 'Sen' : oppName(ctx);
+      const toWho = p => p === ctx.me ? 'sana' : ctx.multi ? 'rakibe' : 'bilgisayara';
+      // İlk eldeki kartlar alındığında kimin aldığını ve kapalı kartları göster
+      function takeFirst(p, pile) {
+        if (firstOwner >= 0 || !pile.includes(firstCards[0])) return;
+        firstOwner = p; reveal = true;
+        log.add(`🂠 İlk eldeki 4 kart ${toWho(p)} gitti`);
+        ctx.timeout(() => { reveal = false; render(); }, 4000);
+      }
 
       function play(p, c) {
         if (over || turn !== p || !hands[p].includes(c)) return;
@@ -51,6 +61,7 @@
             log.add(`🎉 ${who(p)}: PİŞTİ! (+${v})`);
             U.beep(880, .12); setTimeout(() => U.beep(1320, .18), 120);
           } else { log.add(`${who(p)} ${table.length + 1} kartı aldı`); U.beep(p === ctx.me ? 660 : 420, .08); }
+          takeFirst(p, table);
           taken[p].push(...table, c); table = []; last = p;
         } else { table.push(c); U.beep(p === ctx.me ? 500 : 350, .04); }
         turn = 1 - p;
@@ -62,7 +73,7 @@
         if (!ctx.multi && turn !== ctx.me) ctx.timeout(bot, 900);
       }
       function finishGame() {
-        if (table.length && last >= 0) { taken[last].push(...table); log.add(`Yerde kalan ${table.length} kart ${who(last)} gitti`); table = []; }
+        if (table.length && last >= 0) { takeFirst(last, table); taken[last].push(...table); log.add(`Yerde kalan ${table.length} kart ${who(last)} gitti`); table = []; }
         over = true; render();
         const a = score(ctx.me), b = score(1 - ctx.me), s = a > b ? 1 : a < b ? 0 : 0.5;
         info.textContent = `${s === 1 ? '🎉 Kazandın!' : s ? '🤝 Berabere' : '😞 Kaybettin'}  ${a} – ${b}`;
@@ -93,13 +104,17 @@
         play(ctx.me, c);
       }
       function render() {
-        oppArea.replaceChildren(h('div', { class: 'seat-name' }, `${oppName(ctx)} · topladığı ${taken[1 - ctx.me].length} kart · ${pcount[1 - ctx.me]} pişti`), backs(hands[1 - ctx.me].length));
+        const firstTag = p => firstOwner === p ? h('span', { class: 'first-tag', title: 'İlk eldeki 4 kartı aldı' }, '🂠 İlk el') : null;
+        oppArea.replaceChildren(h('div', { class: 'seat-name' }, `${oppName(ctx)} · topladığı ${taken[1 - ctx.me].length} kart · ${pcount[1 - ctx.me]} pişti`, firstTag(1 - ctx.me)), backs(hands[1 - ctx.me].length));
         const pile = table.length ? h('div', { class: 'pile' },
           table.length > 1 ? h('div', { class: 'pc back under' }) : null, card(table[table.length - 1]), h('span', { class: 'cnt' }, table.length)) : h('div', { class: 'pc empty' }, 'boş');
         felt.replaceChildren(h('div', { class: 'deck' }, deck.length ? h('div', { class: 'pc back' }) : h('div', { class: 'pc empty' }), h('small', {}, `Deste: ${deck.length}`)), pile);
+        if (reveal) felt.append(h('div', { class: 'first-reveal' + (firstOwner === ctx.me ? ' mine' : '') },
+          h('b', {}, `İlk eldeki kartlar ${toWho(firstOwner)} gitti!`),
+          h('div', { class: 'row' }, firstCards.map(c => card(c, { cls: 'sm' })))));
         const mine = turn === ctx.me && !over;
         myArea.replaceChildren(h('div', { class: 'hand' }, hands[ctx.me].map(c => card(c, { cls: mine ? 'play' : 'dim', onclick: () => click(c) }))),
-          h('div', { class: 'seat-name' }, `Sen · topladığın ${taken[ctx.me].length} kart · ${pcount[ctx.me]} pişti`));
+          h('div', { class: 'seat-name' }, `Sen · topladığın ${taken[ctx.me].length} kart · ${pcount[ctx.me]} pişti`, firstTag(ctx.me)));
         if (!over) info.textContent = mine ? 'Sıra sende — bir kart at' : `${oppName(ctx)} düşünüyor...`;
         ctx.hud({ 'Puanın': score(ctx.me), [oppName(ctx)]: score(1 - ctx.me), 'Sıra': turn === ctx.me ? 'Sende' : oppName(ctx) });
       }

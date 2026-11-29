@@ -443,4 +443,253 @@
       spawn();
     },
   });
+  /* ---------- Bowling */
+  reg({
+    id: 'bowling', name: 'Bowling', icon: '🎳', cat: 'Spor', better: 'high',
+    desc: '10 frame bowling! Topu bırakmak istediğin yere bas, geri çek ve bırak. Strike ve spare bonusları gerçek kurallarla sayılır.',
+    start(el, ctx) {
+      const BW = 300, BH = 600, L = 70, Rl = 230, BR = 12, PR = 8, LINE = 520;
+      const card = h('div', { class: 'bw-card' });
+      el.append(card);
+      const [cv, g] = canvas(el, BW, BH);
+      el.append(h('div', { class: 'hint' }, 'Topun başlayacağı yere bas, aşağı doğru çek, bırak. Çektiğin yönün tersine gider.'));
+      const SPOTS = [];
+      for (let r = 0; r < 4; r++) for (let j = 0; j <= r; j++) SPOTS.push({ x: 150 + (j - r / 2) * 26, y: 130 - r * 24 });
+      let pins, ball, phase = 'aim', drag = null, rolls = [], frame = 0, inFrame = 0, standing, rollT = 0, msg = null;
+      const resetPins = keep => { pins = SPOTS.map((s, i) => ({ x: s.x, y: s.y, vx: 0, vy: 0, i, up: keep ? keep.has(i) : true, down: false })).filter(p => p.up); };
+      const newBall = () => { ball = { x: 150, y: 555, vx: 0, vy: 0, gut: false }; phase = 'aim'; };
+      function total(upto = 10) {
+        let s = 0, i = 0; const fr = [];
+        for (let f = 0; f < upto; f++) {
+          if (i >= rolls.length) break;
+          if (rolls[i] === 10) { if (rolls[i + 2] === undefined) break; s += 10 + rolls[i + 1] + rolls[i + 2]; i++; }
+          else if (rolls[i + 1] === undefined) break;
+          else if (rolls[i] + rolls[i + 1] === 10) { if (rolls[i + 2] === undefined) break; s += 10 + rolls[i + 2]; i += 2; }
+          else { s += rolls[i] + rolls[i + 1]; i += 2; }
+          fr.push(s);
+        }
+        return fr;
+      }
+      // frame başına atış listesi (tablo için)
+      function frames() {
+        const out = []; let i = 0;
+        for (let f = 0; f < 10; f++) {
+          if (f < 9) { if (rolls[i] === 10) { out.push([10]); i++; } else { out.push(rolls.slice(i, i + 2)); i += 2; } }
+          else out.push(rolls.slice(i));
+        }
+        return out;
+      }
+      function renderCard() {
+        const fr = frames(), cum = total();
+        card.innerHTML = '';
+        fr.forEach((r, f) => {
+          let rack = 10;
+          const marks = r.map(v => { let m; if (rack === 10 && v === 10) m = 'X'; else if (v === rack) m = '/'; else m = v || '-'; rack = v === rack ? 10 : rack - v; return m; });
+          card.append(h('div', { class: 'bw-f' + (f === frame && phase !== 'over' ? ' on' : '') }, h('small', {}, f + 1), h('div', { class: 'bw-m' }, marks.join(' ') || ' '), h('b', {}, cum[f] ?? '')));
+        });
+        const t = total(); ctx.hud({ 'Skor': t.length ? t[t.length - 1] : 0, 'Frame': Math.min(frame + 1, 10) });
+      }
+      const knocked = p => !p.up || p.down || Math.hypot(p.x - SPOTS[p.i].x, p.y - SPOTS[p.i].y) > 5;
+      function endRoll() {
+        const before = standing.size;
+        const keep = new Set(pins.filter(p => !knocked(p)).map(p => p.i));
+        const n = before - keep.size; rolls.push(n);
+        let reset = false, next = false;
+        if (frame < 9) {
+          if (inFrame === 0 && n === 10) { msg = ['STRIKE!', '#ffd27a']; next = true; }
+          else if (inFrame === 1) { msg = keep.size === 0 ? ['SPARE!', '#2ee59d'] : n === 0 ? ['Iska', '#ff8fa3'] : [`${n} lobut`, '#fff']; next = true; }
+          else msg = n ? [`${n} lobut`, '#fff'] : ['Kanal!', '#ff8fa3'];
+        } else {
+          const r = rolls.slice(rolls.length - inFrame - 1);
+          if (keep.size === 0) { reset = true; msg = n === 10 && before === 10 ? ['STRIKE!', '#ffd27a'] : ['SPARE!', '#2ee59d']; }
+          else msg = [`${n} lobut`, '#fff'];
+          const done = inFrame === 2 || (inFrame === 1 && r[0] + r[1] < 10 && r[0] !== 10);
+          if (done) next = true;
+        }
+        if (n === 10 || msg[0] === 'STRIKE!' || msg[0] === 'SPARE!') U.beep(880, .2); else U.beep(300, .1);
+        phase = 'show';
+        ctx.timeout(() => {
+          msg = null;
+          if (next) { frame++; inFrame = 0; if (frame >= 10) { phase = 'over'; renderCard(); const t = total(); return ctx.finish(t[9], `${t[9]} puan`); } resetPins(); standing = new Set(SPOTS.map((_, i) => i)); }
+          else { inFrame++; if (reset) { resetPins(); standing = new Set(SPOTS.map((_, i) => i)); } else { resetPins(keep); standing = keep; } }
+          newBall(); renderCard();
+        }, 1300);
+        renderCard();
+      }
+      ctx.on(cv, 'pointerdown', e => {
+        if (phase !== 'aim') return;
+        const [x, y] = pos(cv, e); ball.x = clamp(x, L + BR, Rl - BR); drag = { sx: x, sy: y, x, y };
+        try { cv.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olay */ }
+      });
+      ctx.on(cv, 'pointermove', e => { if (drag) [drag.x, drag.y] = pos(cv, e); else if (phase === 'aim' && e.pointerType === 'mouse') ball.x = clamp(pos(cv, e)[0], L + BR, Rl - BR); });
+      const vel = () => { let dx = drag.sx - drag.x, dy = drag.sy - drag.y; const d = Math.hypot(dx, dy) || 1, sp = clamp(d * 6, 0, 900); return [dx / d * sp, dy / d * sp, d]; };
+      const release = () => {
+        if (!drag) return;
+        const [vx, vy, d] = vel(); drag = null;
+        if (d < 25 || vy > -150) return;
+        Object.assign(ball, { vx, vy: Math.min(vy, -260) }); phase = 'roll'; rollT = 0; U.beep(120, .3, 'triangle', .06);
+      };
+      ctx.on(cv, 'pointerup', release); ctx.on(cv, 'pointercancel', release);
+      function collide(a, b, ra, rb, ma, mb) {
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), rs = ra + rb;
+        if (d >= rs || d === 0) return false;
+        const nx = dx / d, ny = dy / d, ov = rs - d;
+        a.x -= nx * ov * mb / (ma + mb); a.y -= ny * ov * mb / (ma + mb); b.x += nx * ov * ma / (ma + mb); b.y += ny * ov * ma / (ma + mb);
+        const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+        if (rel > 0) { const j = 1.85 * rel / (1 / ma + 1 / mb); a.vx -= j / ma * nx; a.vy -= j / ma * ny; b.vx += j / mb * nx; b.vy += j / mb * ny; }
+        return true;
+      }
+      function step(dt) {
+        ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+        if (!ball.gut && (ball.x - BR < L - 4 || ball.x + BR > Rl + 4)) { ball.gut = true; ball.x = ball.x < 150 ? L - 9 : Rl + 9; ball.vx = 0; }
+        for (const p of pins) {
+          if (!p.up) continue;
+          if (!ball.gut && collide(ball, p, BR, PR, 7, 1)) { if (!p.down) U.beep(500 + Math.random() * 300, .05, 'square', .04); p.down = true; }
+          for (const q of pins) if (q !== p && q.up && q.i > p.i && collide(p, q, PR, PR, 1, 1)) { if (Math.hypot(p.vx, p.vy) > 30) q.down = true; if (Math.hypot(q.vx, q.vy) > 30) p.down = true; }
+          const f = Math.exp(-1.0 * dt); p.vx *= f; p.vy *= f; p.x += p.vx * dt; p.y += p.vy * dt;
+          if (p.x < L - 2 || p.x > Rl + 2 || p.y < 40 || p.y > BH) { p.up = false; p.down = true; }
+        }
+      }
+      ctx.loop(dt => {
+        if (phase === 'roll') {
+          rollT += dt;
+          for (let s = 0; s < 6; s++) step(dt / 6);
+          const still = pins.every(p => !p.up || Math.hypot(p.vx, p.vy) < 6);
+          if ((ball.y < 20 && still) || rollT > 5) endRoll();
+        }
+        // sahne
+        g.fillStyle = '#141632'; g.fillRect(0, 0, BW, BH);
+        g.fillStyle = '#2a2d52'; g.fillRect(L - 16, 0, 16, BH); g.fillRect(Rl, 0, 16, BH);
+        const wood = g.createLinearGradient(L, 0, Rl, 0); wood.addColorStop(0, '#d9a868'); wood.addColorStop(.5, '#e8bf86'); wood.addColorStop(1, '#d9a868');
+        g.fillStyle = wood; g.fillRect(L, 0, Rl - L, BH);
+        g.strokeStyle = 'rgba(120,70,20,.18)'; g.lineWidth = 1; for (let x = L + 8; x < Rl; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, BH); g.stroke(); }
+        g.fillStyle = '#0b0c1a'; g.fillRect(L - 16, 0, Rl - L + 32, 40);
+        g.fillStyle = '#c0392b'; g.fillRect(L, LINE, Rl - L, 3);
+        g.fillStyle = 'rgba(120,60,20,.6)'; for (let k = 0; k < 7; k++) { const x = L + 12 + k * 22.5; g.beginPath(); g.moveTo(x, 360); g.lineTo(x - 4, 370); g.lineTo(x + 4, 370); g.fill(); }
+        SPOTS.forEach(s => { g.fillStyle = 'rgba(0,0,0,.15)'; g.beginPath(); g.arc(s.x, s.y, 3, 0, 7); g.fill(); });
+        // lobutlar
+        for (const p of pins) {
+          if (!p.up) continue;
+          g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(p.x + 2, p.y + 2, PR, 0, 7); g.fill();
+          g.fillStyle = p.down ? '#d5d5d5' : '#fff'; g.beginPath(); g.arc(p.x, p.y, PR, 0, 7); g.fill();
+          g.strokeStyle = '#d0102b'; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, PR - 3, 0, 7); g.stroke();
+        }
+        // top
+        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.arc(ball.x + 2, ball.y + 3, BR, 0, 7); g.fill();
+        const bg = g.createRadialGradient(ball.x - 4, ball.y - 4, 2, ball.x, ball.y, BR); bg.addColorStop(0, '#8fa0ff'); bg.addColorStop(1, '#2b2f8f');
+        g.fillStyle = bg; g.beginPath(); g.arc(ball.x, ball.y, BR, 0, 7); g.fill();
+        g.fillStyle = '#111'; [[-3, -4], [2, -5], [0, 0]].forEach(([dx, dy]) => { g.beginPath(); g.arc(ball.x + dx, ball.y + dy, 1.6, 0, 7); g.fill(); });
+        if (drag && phase === 'aim') {
+          const [vx, vy, d] = vel();
+          if (d > 10) {
+            g.strokeStyle = vy < -150 ? 'rgba(255,255,255,.75)' : 'rgba(255,80,100,.7)'; g.setLineDash([6, 6]); g.lineWidth = 2; g.beginPath();
+            g.moveTo(ball.x, ball.y); g.lineTo(ball.x + vx * 0.5, ball.y + vy * 0.5); g.stroke(); g.setLineDash([]);
+            g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText(`Güç %${Math.round(Math.hypot(vx, vy) / 9)}`, ball.x, ball.y + 34);
+          }
+        } else if (phase === 'aim') { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('Bas, aşağı çek, bırak', 150, 585); }
+        if (msg) {
+          g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.6)';
+          g.strokeText(msg[0], 150, 290); g.fillStyle = msg[1]; g.fillText(msg[0], 150, 290); g.textBaseline = 'alphabetic';
+        }
+      });
+      resetPins(); standing = new Set(SPOTS.map((_, i) => i)); newBall(); renderCard();
+    },
+  });
+
+  /* ---------- Hava Hokeyi */
+  reg({
+    id: 'hokey', name: 'Hava Hokeyi', icon: '🏒', cat: 'Arcade', better: 'high',
+    desc: 'Bilgisayara karşı hava hokeyi! Raketini fare / parmakla sür, diski rakip kaleye gönder. 5 gole ilk ulaşan kazanır. Skor = averaj.',
+    start(el, ctx) {
+      const HW = 360, HH = 600, MR = 26, PKR = 15, GOAL = 130, MAXV = 1050;
+      const [cv, g] = canvas(el, HW, HH);
+      el.append(h('div', { class: 'hint' }, 'Raketini kendi yarı sahanda gezdir (fare, parmak ya da ok tuşları).'));
+      const me = { x: HW / 2, y: HH - 80, vx: 0, vy: 0 }, ai = { x: HW / 2, y: 80, vx: 0, vy: 0 }, puck = { x: HW / 2, y: HH / 2, vx: 0, vy: 0 };
+      const T = { x: me.x, y: me.y }, keys = {};
+      let sc = [0, 0], pause = 0.8, msg = null, stall = 0;
+      const hud = () => ctx.hud({ 'Sen': sc[0], 'Bilgisayar': sc[1] });
+      ctx.on(cv, 'pointermove', e => { [T.x, T.y] = pos(cv, e); });
+      ctx.on(cv, 'pointerdown', e => { [T.x, T.y] = pos(cv, e); });
+      ctx.key(e => { if (e.key.startsWith('Arrow')) { e.preventDefault(); keys[e.key] = true; } });
+      ctx.on(window, 'keyup', e => { keys[e.key] = false; });
+      function resetPuck(toward) { puck.x = HW / 2; puck.y = toward === 0 ? HH / 2 + 70 : HH / 2 - 70; puck.vx = puck.vy = 0; pause = 0.9; }
+      function moveMallet(m, tx, ty, maxSp, dt, top) {
+        tx = clamp(tx, MR, HW - MR); ty = top ? clamp(ty, MR, HH / 2 - MR) : clamp(ty, HH / 2 + MR, HH - MR);
+        const dx = tx - m.x, dy = ty - m.y, d = Math.hypot(dx, dy), mx = maxSp * dt;
+        const ox = m.x, oy = m.y;
+        if (d > mx) { m.x += dx / d * mx; m.y += dy / d * mx; } else { m.x = tx; m.y = ty; }
+        m.vx = (m.x - ox) / dt; m.vy = (m.y - oy) / dt;
+      }
+      function hit(m) {
+        const dx = puck.x - m.x, dy = puck.y - m.y, d = Math.hypot(dx, dy);
+        if (d >= MR + PKR || d === 0) return;
+        const nx = dx / d, ny = dy / d;
+        puck.x = m.x + nx * (MR + PKR); puck.y = m.y + ny * (MR + PKR);
+        const rel = (puck.vx - m.vx) * nx + (puck.vy - m.vy) * ny;
+        if (rel < 0) { puck.vx -= 1.9 * rel * nx; puck.vy -= 1.9 * rel * ny; U.beep(520, .03, 'square', .05); }
+      }
+      function goal(who) {
+        sc[who]++; hud(); msg = who === 0 ? ['GOL! ⚽', '#2ee59d'] : ['Gol yedin', '#ff4d6d'];
+        U.beep(who === 0 ? 880 : 180, .3, who === 0 ? 'sine' : 'sawtooth');
+        if (sc[who] >= 5) { const d = sc[0] - sc[1]; return ctx.timeout(() => ctx.finish(d, `${sc[0]}-${sc[1]} ${d > 0 ? 'kazandın 🏆' : 'kaybettin'}`), 900); }
+        resetPuck(who === 0 ? 1 : 0);
+      }
+      ctx.loop(dt => {
+        const ks = 520 * dt;
+        if (keys.ArrowLeft) T.x -= ks; if (keys.ArrowRight) T.x += ks; if (keys.ArrowUp) T.y -= ks; if (keys.ArrowDown) T.y += ks;
+        T.x = clamp(T.x, 0, HW); T.y = clamp(T.y, HH / 2, HH);
+        // yapay zekâ
+        let ax, ay;
+        if (puck.y < HH / 2 + 30 && (puck.vy < 200 || puck.y < ai.y + 40)) {
+          if (puck.y < ai.y + 5) { ax = puck.x + (puck.x < HW / 2 ? 40 : -40); ay = puck.y - 45; }
+          else { const gx = HW / 2 - puck.x, gy = HH - puck.y, gd = Math.hypot(gx, gy); ax = puck.x - gx / gd * 30; ay = puck.y - gy / gd * 30; }
+        } else { ax = HW / 2 + (puck.x - HW / 2) * 0.6; ay = 70; }
+        const sub = 4, h2 = dt / sub;
+        for (let s = 0; s < sub; s++) {
+          moveMallet(me, T.x, T.y, 1500, h2, false);
+          moveMallet(ai, ax, ay, 480 + Math.min(sc[0], 4) * 40, h2, true);
+          if (pause > 0) continue;
+          puck.x += puck.vx * h2; puck.y += puck.vy * h2;
+          hit(me); hit(ai);
+          const sp = Math.hypot(puck.vx, puck.vy); if (sp > MAXV) { puck.vx *= MAXV / sp; puck.vy *= MAXV / sp; }
+          if (puck.x < PKR) { puck.x = PKR; puck.vx = Math.abs(puck.vx) * 0.92; }
+          if (puck.x > HW - PKR) { puck.x = HW - PKR; puck.vx = -Math.abs(puck.vx) * 0.92; }
+          const inG = Math.abs(puck.x - HW / 2) < GOAL / 2;
+          if (puck.y < PKR) { if (inG) { if (puck.y < -PKR) return goal(0); } else { puck.y = PKR; puck.vy = Math.abs(puck.vy) * 0.92; } }
+          if (puck.y > HH - PKR) { if (inG) { if (puck.y > HH + PKR) return goal(1); } else { puck.y = HH - PKR; puck.vy = -Math.abs(puck.vy) * 0.92; } }
+        }
+        const f = Math.exp(-0.35 * dt); puck.vx *= f; puck.vy *= f;
+        // disk bir köşede sıkışırsa ortaya doğru hafifçe it
+        if (pause <= 0 && Math.hypot(puck.vx, puck.vy) < 45) stall += dt; else stall = 0;
+        if (stall > 2) { stall = 0; puck.vx += (HW / 2 - puck.x) * 1.6; puck.vy += (HH / 2 - puck.y) * 1.6; }
+        if (pause > 0) { pause -= dt; if (pause <= 0) msg = null; }
+        // çiz
+        g.fillStyle = '#e9f4ff'; g.fillRect(0, 0, HW, HH);
+        g.strokeStyle = '#ff4d6d'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, HH / 2); g.lineTo(HW, HH / 2); g.stroke();
+        g.strokeStyle = '#4da3ff'; g.beginPath(); g.arc(HW / 2, HH / 2, 50, 0, 7); g.stroke();
+        g.beginPath(); g.arc(HW / 2, 0, 70, 0, Math.PI); g.stroke(); g.beginPath(); g.arc(HW / 2, HH, 70, Math.PI, 0); g.stroke();
+        g.fillStyle = '#1b1e3a'; g.fillRect(HW / 2 - GOAL / 2, 0, GOAL, 6); g.fillRect(HW / 2 - GOAL / 2, HH - 6, GOAL, 6);
+        g.strokeStyle = '#8a93b8'; g.lineWidth = 8; g.strokeRect(0, 0, HW, HH);
+        g.fillStyle = '#1b1e3a'; g.fillRect(HW / 2 - GOAL / 2, 0, GOAL, 5); g.fillRect(HW / 2 - GOAL / 2, HH - 5, GOAL, 5);
+        g.fillStyle = 'rgba(27,30,58,.12)'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(sc[1], HW / 2, HH / 4); g.fillText(sc[0], HW / 2, HH * 3 / 4);
+        const mallet = (m, c) => {
+          g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(m.x + 3, m.y + 4, MR, 0, 7); g.fill();
+          g.fillStyle = c; g.beginPath(); g.arc(m.x, m.y, MR, 0, 7); g.fill();
+          g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(m.x, m.y, MR * 0.55, 0, 7); g.fill();
+          g.fillStyle = c; g.beginPath(); g.arc(m.x, m.y, MR * 0.35, 0, 7); g.fill();
+        };
+        mallet(ai, '#ff4d6d'); mallet(me, '#3a7bff');
+        g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.arc(puck.x + 2, puck.y + 3, PKR, 0, 7); g.fill();
+        g.fillStyle = '#1b1e3a'; g.beginPath(); g.arc(puck.x, puck.y, PKR, 0, 7); g.fill();
+        g.strokeStyle = '#ffd27a'; g.lineWidth = 2; g.beginPath(); g.arc(puck.x, puck.y, PKR - 4, 0, 7); g.stroke();
+        if (msg) {
+          g.font = 'bold 40px sans-serif'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(msg[0], HW / 2, HH / 2 - 40);
+          g.fillStyle = msg[1]; g.fillText(msg[0], HW / 2, HH / 2 - 40);
+        }
+        g.textBaseline = 'alphabetic';
+      });
+      resetPuck(0); hud();
+    },
+  });
 })();

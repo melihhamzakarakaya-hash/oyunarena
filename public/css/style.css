@@ -108,6 +108,7 @@ aside { display: flex; flex-direction: column; gap: 14px; min-height: 0; max-hei
 .tag[data-cat="Arcade"] { --c: #ff7a59; }
 .tag[data-cat="Düello"] { --c: #b98cff; }
 .tag[data-cat="Kart"] { --c: #ff5d73; }
+.tag[data-cat="Spor"] { --c: #3fd0c9; }
 .gcard .acts { display: flex; gap: 6px; margin-top: 4px; }
 .gcard .acts .btn { flex: 1; white-space: nowrap; }
 
@@ -341,6 +342,16 @@ canvas.gcanvas { background: #0b0c1a; border-radius: 12px; max-width: 100%; touc
   .bs-wrap { gap: 10px; }
 }
 
+/* Penaltı Düellosu */
+.pn-board { display: flex; flex-direction: column; gap: 6px; width: min(480px, 100%); }
+.pn-row { display: flex; align-items: center; gap: 10px; background: var(--bg2); border-radius: 10px; padding: 6px 10px; border: 2px solid transparent; }
+.pn-row.on { border-color: var(--acc); }
+.pn-row > span { width: 78px; font-weight: 700; font-size: .9rem; }
+.pn-row > b { margin-left: auto; font-size: 1.2rem; }
+.pn-dots { display: flex; gap: 4px; flex-wrap: wrap; }
+.pn-dots i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-style: normal; font-size: .75rem; }
+.pn-dots i.g { background: rgba(46, 229, 157, .2); border-color: var(--good); }
+.pn-dots i.x { background: rgba(255, 77, 109, .2); border-color: #ff4d6d; color: #ff4d6d; font-weight: 900; }
 /* ---------- mobil çekmece */
 .fab, .scrim, .drawer-close { display: none; }
 .badge { background: var(--bad); color: #fff; border-radius: 999px; font-size: .72rem; padding: 1px 7px; margin-left: 6px; font-weight: 800; }

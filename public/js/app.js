@@ -2,7 +2,7 @@
 (() => {
   const { h } = U;
   const $ = id => document.getElementById(id);
-  const CATS = ['Tümü', 'Bilgi', 'Hız', 'Hafıza', 'Bulmaca', 'Arcade', 'Düello', 'Kart'];
+  const CATS = ['Tümü', 'Bilgi', 'Hız', 'Hafıza', 'Bulmaca', 'Arcade', 'Düello', 'Kart', 'Spor'];
   const game = id => Games.find(g => g.id === id);
 
   const S = {
